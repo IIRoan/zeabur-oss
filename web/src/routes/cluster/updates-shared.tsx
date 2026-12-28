@@ -62,27 +62,6 @@ export const Updates = z.object({
     }),
   ),
 })
-// Debian versions have an epoch and a tilde: 1:2.41-5+deb13u1, 257.8-1~deb13u1
-const Debian = z.string().check(z.regex(/^[\w.+:~-]*$/))
-/** The updates of the packages of an Ubuntu or Debian server. */
-const System = z.object({
-  checkedAt: z.string(),
-  packages: z.array(
-    z.object({
-      name: z.string().check(z.regex(/^[a-z0-9][a-z0-9.+-]*(:[a-z0-9]+)?$/)),
-      current: Debian,
-      latest: Debian,
-      security: z.boolean(),
-    }),
-  ),
-  /** Whether it runs an older Linux than it has installed, or asks for a restart. */
-  restart: z.boolean(),
-  kernel: z.optional(z.object({ running: Debian, newest: Debian })),
-  /** Why its packages could not be read. */
-  problem: z.optional(z.string()),
-})
-/** By server. */
-export const Systems = z.record(Word, System)
 const Failure = z.object({ release: z.string(), reason: z.string() })
 export const Kairos = z.object({
   checkedAt: z.string(),
@@ -104,7 +83,6 @@ export const Kairos = z.object({
 export type Update = z.infer<typeof Update>
 export type Updates = z.infer<typeof Updates>
 export type Kairos = z.infer<typeof Kairos>
-export type System = z.infer<typeof System>
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 /** `a, b, and c` */
@@ -125,23 +103,6 @@ export const behindOn = (server: string, updates: Update[]) =>
     return here && here.version !== u.latest ? [{ ...u, current: here.version }] : []
   })
 
-/** Its updates in a few words, for the page and the prompt. */
-export function systemText({ packages, restart }: System) {
-  const security = packages.filter((p) => p.security).length
-  return [
-    packages.length > 0 ? count(packages.length, "update") : "no updates",
-    security > 0 ? `${security} with a security fix` : "",
-    restart ? "restart needed" : "",
-  ]
-    .filter(Boolean)
-    .join(", ")
-}
-
-/** Whether it has something for the prompt. */
-export const isDue = (s: System) => s.packages.length > 0 || s.restart
-/** A server's packages in the choice of the person. */
-export const systemKey = (server: string, s: System) => `system ${server} ${systemText(s)}`
-
 /** What the person has ticked or unticked. The rest is `fallback`. The keys name what was shown, so a changed update is asked about again. */
 export function useChoice() {
   const [picked, setPicked] = useState<Record<string, boolean>>({})
@@ -152,16 +113,10 @@ export function useChoice() {
 }
 export type Choice = ReturnType<typeof useChoice>
 
-/** The JSON of one key, or with `null` that of every key by its name. */
-const valueOf = (key: string | null, data: Record<string, string> = {}): unknown =>
-  key === null
-    ? Object.fromEntries(Object.entries(data).map(([name, text]) => [name, JSON.parse(text)]))
-    : data[key] && JSON.parse(data[key])
-
 /** What a job has written into a ConfigMap; `error` also when it can't be used. */
 export function useResult<T>(
   query: typeof updatesQuery | typeof kairosRunQuery,
-  key: string | null,
+  key: string,
   schema: z.ZodMiniType<T>,
 ) {
   const { data, error, isPending } = useQuery(query)
@@ -169,8 +124,8 @@ export function useResult<T>(
   if (!data || isStatus(error, 403) || isStatus(error, 404)) return { isPending, error }
   try {
     const object = parse(data.yaml) as { data?: Record<string, string> }
-    const value = valueOf(key, object.data)
-    return { isPending, error, result: value ? schema.parse(value) : undefined }
+    const text = object.data?.[key]
+    return { isPending, error, result: text ? schema.parse(JSON.parse(text)) : undefined }
   } catch {
     return { isPending, error: new Error("unreadable") }
   }
