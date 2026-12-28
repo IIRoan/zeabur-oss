@@ -18,6 +18,7 @@
     { "file": "src/routes/cluster/settings.tsx", "exports": ["ClusterSettingsPage"] },
     { "file": "src/routes/cluster/github-app.tsx", "exports": ["GitHubAppContinuePage"] },
     { "file": "src/routes/cluster/page.tsx", "exports": ["ClusterPage"] },
+    { "file": "src/routes/cluster/updates.tsx", "exports": ["UpdatesPage"] },
     { "file": "src/routes/database/page.tsx", "exports": ["DatabasePage"] },
     { "file": "src/routes/home.tsx", "exports": ["HomePage"] },
     { "file": "src/routes/api-tokens.tsx", "exports": ["ApiTokensPage"] },

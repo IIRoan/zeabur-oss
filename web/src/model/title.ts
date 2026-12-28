@@ -54,6 +54,7 @@ const own: Record<Place["route"], Parts> = {
   "/cluster/github-app/continue": (t) => cluster(t, t("cluster.github")),
   "/cluster/security": (t) => cluster(t, t("findings.title")),
   "/cluster/settings": (t) => cluster(t, t("cluster.settings")),
+  "/cluster/updates": (t) => cluster(t, "Updates"),
   "/settings": (t) => [t("shell.settings")],
   "/account": (t) => [t("settings.title")],
   "/members": (t) => [t("shell.members")],
