@@ -44,7 +44,8 @@ helm -n zeabur history zeabur
 
 # the interface which the server delivers has our page. It answers only for its public address
 address=$(kubectl -n zeabur get service zeabur -o jsonpath='{.spec.clusterIP}:{.spec.ports[0].port}')
-get() { curl -sSf --compressed --connect-to "zeabur.example.com:80:$address" "http://zeabur.example.com/$1"; }
+# right after the update its Service can still refuse a connection
+get() { curl -sSf --retry 15 --retry-connrefused --retry-delay 1 --compressed --connect-to "zeabur.example.com:80:$address" "http://zeabur.example.com/$1"; }
 work=$(mktemp -d)
 get "" >"$work/all"
 for _ in 1 2 3 4; do
