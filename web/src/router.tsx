@@ -20,6 +20,7 @@ import { route as clusterOverview } from "@/routes/cluster/page.route"
 import { route as clusterSecurity } from "@/routes/cluster/security.route"
 import { route as clusterServer } from "@/routes/cluster/server.route"
 import { route as clusterSettings } from "@/routes/cluster/settings.route"
+import { route as clusterUpdates } from "@/routes/cluster/updates.route"
 import { route as database } from "@/routes/database/page.route"
 import { route as home } from "@/routes/home.route"
 import { route as apiTokens } from "@/routes/api-tokens.route"
@@ -64,6 +65,7 @@ import { route as settings } from "@/routes/settings.route"
 //   /cluster/settings                          what is set up once, one long page with #anchors:
 //                                              name, sign-in, domains, addresses, certificates,
 //                                              GitHub, notifications, usage history
+//   /cluster/updates                           installed and newer versions, and a prompt for an agent
 //   /projects                                  every project and namespace
 //   /projects/$project                         the project: its problems, then its services as a
 //                                              map or a list (?view=map|list, ?service=… quick look)
@@ -110,6 +112,7 @@ export const router = createRouter({
       clusterNotifications,
       clusterServer,
       clusterSettings,
+      clusterUpdates,
       components,
       clusterSecurity,
       gitHubApp,
