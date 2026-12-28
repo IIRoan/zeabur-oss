@@ -1,0 +1,55 @@
+# Not a part of Zeabur OSS, and the only file here which is ours. Once a day it looks for a new release of Zeabur. It then
+# brings main to that release, and puts our page and its build on top of the release in the branch "updates". The push
+# starts the workflow there, which builds, tests and uploads the image.
+name: New release
+on:
+  schedule: [{cron: "17 5 * * *"}]
+  workflow_dispatch:
+permissions: {contents: read}
+concurrency: new-release
+defaults: {run: {shell: bash}}
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # only main may use its key. It is needed because the token of a workflow can't push the workflows of the release
+    environment: new-release
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ secrets.DEPLOY_KEY }}
+          RELEASES: zeabur-oss/zeabur
+        run: |
+          tag=$(gh api "repos/$RELEASES/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git clone -q --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY" fork
+          cd fork
+          install -m 600 /dev/stdin "$RUNNER_TEMP/key" <<<"$KEY"
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >"$RUNNER_TEMP/hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/hosts"
+          # changes nothing: a key which stopped working shows today, not at the next release
+          git push -q --dry-run "git@github.com:$GITHUB_REPOSITORY" origin/updates:refs/heads/updates
+          have=v$(git show origin/updates:deploy/chart/zeabur/Chart.yaml | sed -n 's/^version: //p')
+          if [ "$(printf '%s\n' "$have" "$tag" | sort -V | tail -1)" = "$have" ]; then
+            echo "$have is the newest: nothing to do"
+            exit 0
+          fi
+          git fetch -q "https://github.com/$RELEASES" "refs/tags/$tag:refs/tags/$tag"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # the page of the last release, or else the one which was prepared for the next series
+          git checkout -q --detach "$tag"
+          if ! git cherry-pick origin/updates~1; then
+            git cherry-pick --abort
+            if ! git cherry-pick origin/updates-page-next; then
+              echo "::error::Our page does not fit $tag: $(git diff --name-only --diff-filter=U | xargs). Rebase it by hand and push it to updates."
+              exit 1
+            fi
+          fi
+          git cherry-pick origin/updates
+          updates=$(git rev-parse HEAD)
+          git checkout -q --detach origin/main
+          git merge -q -m "Merge $tag" "$tag"
+          # both or none, and only if nobody has pushed to updates in the meantime
+          git push -q --atomic --force-with-lease="updates:$(git rev-parse origin/updates)" "git@github.com:$GITHUB_REPOSITORY" HEAD:refs/heads/main "$updates:refs/heads/updates"
+          echo "$have to $tag" >>"$GITHUB_STEP_SUMMARY"
