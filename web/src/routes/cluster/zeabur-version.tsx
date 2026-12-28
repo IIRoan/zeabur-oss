@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
+import { useRouter } from "@tanstack/react-router"
 import { useState } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 
@@ -92,9 +93,15 @@ export function UpgradeButton({
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
+  const router = useRouter({ warn: false })
   return (
     <>
-      <Button variant="outline" size={size} onClick={() => setOpen(true)}>
+      {/* The dialog has the command for the official release, which would replace this one. */}
+      <Button
+        variant="outline"
+        size={size}
+        onClick={() => void router.navigate({ to: "/cluster/updates" })}
+      >
         {t("update.guide")}
       </Button>
       {open ? <UpgradeDialog zeabur={zeabur} newer={newer} onClose={() => setOpen(false)} /> : null}

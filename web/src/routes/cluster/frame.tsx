@@ -28,6 +28,7 @@ const paths = {
   components: "/cluster/components",
   github: "/cluster/github-app",
   settings: "/cluster/settings",
+  updates: "/cluster/updates",
 } as const
 
 export type ClusterTab = keyof typeof paths
@@ -51,6 +52,7 @@ export function ClusterFrame({ tab, children }: { tab: ClusterTab; children: Rea
             <TabsTrigger value="backups">{t("cluster.backups")}</TabsTrigger>
             <TabsTrigger value="notifications">{t("notify.title")}</TabsTrigger>
             <TabsTrigger value="components">{t("settings.components")}</TabsTrigger>
+            <TabsTrigger value="updates">Updates</TabsTrigger>
             <TabsTrigger value="github">{t("cluster.github")}</TabsTrigger>
             {settings || tab === "settings" ? (
               <TabsTrigger value="settings">{t("cluster.settings")}</TabsTrigger>

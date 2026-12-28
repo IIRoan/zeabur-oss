@@ -16,6 +16,7 @@ import { route as cluster } from "@/routes/cluster/layout.route"
 import { route as clusterNotifications } from "@/routes/cluster/notifications.route"
 import { route as clusterOverview } from "@/routes/cluster/page.route"
 import { route as clusterSettings } from "@/routes/cluster/settings.route"
+import { route as clusterUpdates } from "@/routes/cluster/updates.route"
 import { route as database } from "@/routes/database/page.route"
 import { route as home } from "@/routes/home.route"
 import { route as members } from "@/routes/members.route"
@@ -79,6 +80,7 @@ export const router = createRouter({
       clusterBackups,
       clusterNotifications,
       clusterSettings,
+      clusterUpdates,
       components,
       gitHubApp,
       gitHubAppContinue,
