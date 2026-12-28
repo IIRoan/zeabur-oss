@@ -41,7 +41,10 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           git archive HEAD | docker build --build-arg VERSION="$VERSION" -t "$IMAGE:$TAG" -f our-zeabur/Containerfile -
-          curl -sSfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.37.4+k3s1 INSTALL_K3S_EXEC="--disable=traefik,metrics-server" sh -
+          # the installer of that release, which checks the program itself
+          curl -sSfL -o "$RUNNER_TEMP/k3s.sh" https://raw.githubusercontent.com/k3s-io/k3s/v1.37.4%2Bk3s1/install.sh
+          echo "ed01f89fd977bf20ac1516bbebf8370bf3ddbaa55dac8aba610956a4c78cc00b  $RUNNER_TEMP/k3s.sh" | sha256sum -c -
+          INSTALL_K3S_VERSION=v1.37.4+k3s1 INSTALL_K3S_EXEC="--disable=traefik,metrics-server" sh "$RUNNER_TEMP/k3s.sh"
           docker save "$IMAGE:$TAG" | sudo k3s ctr -n k8s.io images import -
           sudo --preserve-env=PATH our-zeabur/test.sh "$BEFORE" "$VERSION" "$IMAGE:$TAG"
       - env:
