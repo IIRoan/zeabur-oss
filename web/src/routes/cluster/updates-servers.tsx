@@ -1,22 +1,20 @@
-// Not a part of Zeabur OSS, see updates.tsx: the servers, and the next system of those with Kairos.
+// Not a part of Zeabur OSS, see updates.tsx: the Kairos servers, and their next system.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
-import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
+import { LoadingDots } from "@zeabur-oss/design-system/components/spinner"
 import ArrowRightIcon from "~icons/ph/arrow-right"
 import RefreshIcon from "~icons/ph/arrows-clockwise"
 import CaretDownIcon from "~icons/ph/caret-down"
 import PauseCircleIcon from "~icons/ph/pause-circle"
 import PlayIcon from "~icons/ph/play"
 import PlayCircleIcon from "~icons/ph/play-circle"
-import { type ReactNode, useState } from "react"
 
 import { isStatus, type Schemas } from "@/api/client"
 import { nodesQuery, projectQuery } from "@/api/queries"
@@ -35,22 +33,15 @@ import {
   kairosQuery,
   kairosRunQuery,
   nodesRunQuery,
-  systemsQuery,
 } from "@/routes/cluster/updates-queries"
 import {
   and,
   Badges,
   behindOn,
-  type Choice,
   count,
   Details,
-  isDue,
   Kairos,
   Since,
-  type System,
-  systemKey,
-  Systems,
-  systemText,
   type Update,
   useIsOld,
   useLastRun,
@@ -134,34 +125,18 @@ function useKairos() {
   }
 }
 
-/** The Ubuntu and Debian servers whose packages can go into the prompt. */
-export function useSystemUpdates() {
-  const { result } = useResult(systemsQuery, null, Systems)
-  const { data } = useQuery(nodesQuery)
-  return (data?.items ?? []).flatMap((node) => {
-    const system = result?.[node.name]
-    return system && isDue(system) ? [{ name: node.name, system }] : []
-  })
-}
-
-/** What is older on a server than it could be, besides its next system. */
-interface Todo {
-  parts: Update[]
-  system?: System
-}
-
-/** `updates` are those of the last check, `choice` is what goes into the prompt. */
-export function ServersSection({ updates, choice }: { updates: Update[]; choice: Choice }) {
+/** `updates` are those of the last check. Only servers with Kairos are updated from here. */
+export function ServersSection({ updates }: { updates: Update[] }) {
   const state = useKairos()
-  const systems = useResult(systemsQuery, null, Systems)
   const { data, error, isLoadingError } = useQuery(state.run.running ? nodesRunQuery : nodesQuery)
   const { kairos, project } = state
   if (!data && !isLoadingError) return null
-  const nodes = [...(data?.items ?? [])].sort((a, b) => Number(isKairos(b)) - Number(isKairos(a)))
+  const nodes = (data?.items ?? []).filter(isKairos)
+  if (data && nodes.length === 0 && !state.job) return null
   return (
     <Section
       id="updates-servers"
-      title="Servers"
+      title="Kairos servers"
       count={data ? nodes.length : undefined}
       action={state.canCheck ? <CheckServers /> : null}
     >
@@ -175,7 +150,6 @@ export function ServersSection({ updates, choice }: { updates: Update[]; choice:
           nodes={nodes}
           notes={updates.filter((u) => u.group === "servers")}
         />
-        <SystemsProblem error={systems.error} />
         {nodes.map((node) => (
           <ServerRow
             key={node.name}
@@ -183,8 +157,7 @@ export function ServersSection({ updates, choice }: { updates: Update[]; choice:
             kairos={kairos}
             running={state.run.running}
             pending={state.status.isPending || state.run.isPending}
-            todo={{ parts: behindOn(node.name, updates), system: systems.result?.[node.name] }}
-            choice={choice}
+            behind={behindOn(node.name, updates)}
           />
         ))}
         {kairos?.waiting.map((next) => (
@@ -196,15 +169,6 @@ export function ServersSection({ updates, choice }: { updates: Update[]; choice:
     </Section>
   )
 }
-
-/** No result of the packages is no news, but a broken one is. */
-const SystemsProblem = ({ error }: { error: Error | null }) =>
-  error && !isStatus(error, 403) && !isStatus(error, 404) ? (
-    <CardRow
-      label="System packages"
-      description="Their last result can't be read. The check runs again tomorrow."
-    />
-  ) : null
 
 /** What a server gets, in one line. */
 function previewOf(node: Node, kairos: Kairos) {
@@ -268,7 +232,7 @@ function CheckServers() {
             })
           }
         >
-          <RefreshIcon aria-hidden="true" />
+          {running ? <LoadingDots /> : <RefreshIcon aria-hidden="true" />}
           {running ? "Checking" : "Check servers"}
         </Button>
       </GateTip>
@@ -308,7 +272,8 @@ function AutomaticUpdates({
       label={
         <span className="flex flex-wrap items-center gap-2">
           Automatic updates for Kairos
-          <StatusPill health={health} size="sm">
+          <StatusPill health={health} size="sm" dot={!run.running}>
+            {run.running ? <LoadingDots /> : null}
             {text}
           </StatusPill>
         </span>
@@ -508,9 +473,7 @@ function stateOf(node: Node, kairos?: Kairos, step?: string) {
     return state(
       "fail",
       "Not reachable",
-      isKairos(node)
-        ? "Its provider may have an outage, or it may be waiting for its password after a restart."
-        : undefined,
+      "Its provider may have an outage, or it may be waiting for its password after a restart.",
     )
   if (!isUpdated(node, kairos)) return state("idle", "No automatic updates")
   return kairos ? updateOf(node, kairos) : state("idle", "Not checked")
@@ -528,188 +491,51 @@ function updateOf(node: Node, kairos: Kairos) {
 const stepOf = (node: Node, kairos?: Kairos) =>
   kairos?.progress?.server === node.name ? kairos.progress.step : undefined
 
-/** The pill of a server: the state of its automatic updates first, then what else is older on it. */
-function pillOf(node: Node, kairos: Kairos | undefined, own: ReturnType<typeof state>, todo: Todo) {
-  if (own.health !== "ok" && own.health !== "idle") return own
-  const { n, security } = sizeOf(todo)
-  if (n > 0) return state(security ? "fail" : "progress", count(n, "update"))
-  if (todo.system?.restart) return state("warn", "Restart needed")
-  return todo.system && !isUpdated(node, kairos) ? state("ok", "Up to date") : own
+/** The pill of a server: the state of its system first, then what else is older on it. */
+function pillOf(own: ReturnType<typeof state>, behind: Update[]) {
+  if (behind.length === 0 || (own.health !== "ok" && own.health !== "idle")) return own
+  const security = behind.some((u) => u.security.length > 0)
+  return state(security ? "fail" : "progress", count(behind.length, "update"))
 }
-
-const sizeOf = ({ parts, system }: Todo) => {
-  const packages = system?.packages ?? []
-  return {
-    n: parts.length + packages.length,
-    security: parts.some((u) => u.security.length > 0) || packages.some((p) => p.security),
-  }
-}
-
-/** Whether its row opens. */
-const hasMore = ({ parts, system }: Todo) =>
-  parts.length > 0 || (!!system && (isDue(system) || !!system.problem))
 
 function ServerRow({
   node,
   kairos,
   running,
   pending,
-  todo,
-  choice,
+  behind,
 }: {
   node: Node
   kairos?: Kairos
   running: boolean
   pending: boolean
-  todo: Todo
-  choice: Choice
+  /** The other parts which are older on it than they could be. */
+  behind: Update[]
 }) {
-  const own = stateOf(node, kairos, running ? stepOf(node, kairos) : undefined)
-  const { health, text, why } = pillOf(node, kairos, own, todo)
+  const step = running ? stepOf(node, kairos) : undefined
+  const { health, text, why } = pillOf(stateOf(node, kairos, step), behind)
   const parts = partsOf(node, kairos && isOutdated(node, kairos) ? kairos.versions : undefined)
-  const pill = pending ? null : <StatusPill health={health}>{text}</StatusPill>
-  const description = (
-    <>
-      {isKairos(node) ? null : <span translate="no">{node.osImage}</span>}
-      <Versions parts={parts} />
-      <TodoLine todo={todo} />
-      {why ? <span className="block text-pretty wrap-anywhere">{why}</span> : null}
-    </>
-  )
-  return hasMore(todo) ? (
-    <OpenRow name={node.name} description={description} pill={pill} todo={todo} choice={choice} />
-  ) : (
-    <CardRow label={<span translate="no">{node.name}</span>} description={description}>
-      {pill}
+  return (
+    <CardRow
+      label={<span translate="no">{node.name}</span>}
+      description={
+        <>
+          <Versions parts={parts} />
+          {behind.length > 0 ? (
+            <span className="block text-pretty" translate="no">
+              Needs {and(behind.map((u) => `${u.name} ${u.latest}`))}.
+            </span>
+          ) : null}
+          {why ? <span className="block text-pretty wrap-anywhere">{why}</span> : null}
+        </>
+      }
+    >
+      {pending ? null : (
+        <StatusPill health={health} dot={!step}>
+          {step ? <LoadingDots /> : null}
+          {text}
+        </StatusPill>
+      )}
     </CardRow>
   )
 }
-
-/** What is older on it, in a line or two. */
-const TodoLine = ({ todo: { parts, system } }: { todo: Todo }) => (
-  <>
-    {parts.length > 0 ? (
-      <span className="block text-pretty" translate="no">
-        Needs {and(parts.map((u) => `${u.name} ${u.latest}`))}.
-      </span>
-    ) : null}
-    {system && isDue(system) ? (
-      <span className="block text-pretty">System packages: {systemText(system)}.</span>
-    ) : null}
-    {system?.problem ? (
-      <span className="block text-pretty wrap-anywhere text-fail-strong">{system.problem}</span>
-    ) : null}
-  </>
-)
-
-/** A server with more to show, and with packages which can go into the prompt. */
-function OpenRow({
-  name,
-  description,
-  pill,
-  todo,
-  choice,
-}: {
-  name: string
-  description: ReactNode
-  pill: ReactNode
-  todo: Todo
-  choice: Choice
-}) {
-  const { system } = todo
-  const key = system && isDue(system) ? systemKey(name, system) : undefined
-  return (
-    <Collapsible>
-      <div
-        className={`flex items-center gap-1 transition-colors hover:bg-v2-surface-hover ${key ? "pl-5" : ""}`}
-      >
-        {key ? (
-          <Checkbox
-            checked={choice.is(key, true)}
-            onCheckedChange={(on) => choice.set(key, on)}
-            aria-label={`Add the system packages of ${name} to the prompt`}
-          />
-        ) : null}
-        <CollapsibleTrigger variant="row" className="min-w-0 flex-1">
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span translate="no">{name}</span>
-            <span className="type-body font-normal text-secondary">{description}</span>
-          </span>
-          <span className="shrink-0">{pill}</span>
-          <CaretDownIcon aria-hidden="true" />
-        </CollapsibleTrigger>
-      </div>
-      <CollapsibleContent>
-        <div className="flex flex-col gap-5 border-t border-v2-border bg-v2-surface-hover px-5 py-5 sm:pl-14">
-          {todo.parts.length > 0 ? (
-            <div className="flex flex-col gap-2.5">
-              <h3 className="type-body font-medium text-main">Older here</h3>
-              <ul className="flex flex-col gap-1.5 type-body text-secondary">
-                {todo.parts.map((u) => (
-                  <li key={u.name}>
-                    <Versions parts={[{ name: u.name, version: u.current, next: u.latest }]} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {system ? <Packages system={system} /> : null}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
-  )
-}
-
-const PACKAGES_SHOWN = 8
-
-/** The packages of a server which have an update, those with a security fix first. */
-function Packages({ system: { packages, restart, kernel, checkedAt } }: { system: System }) {
-  const [all, setAll] = useState(false)
-  const sorted = [...packages].sort((a, b) => Number(b.security) - Number(a.security))
-  return (
-    <div className="flex flex-col gap-2.5">
-      <h3 className="type-body font-medium text-main">System packages</h3>
-      <p className="type-meta text-pretty text-secondary">
-        Checked <Since iso={checkedAt} />.{restart ? <Restart kernel={kernel} /> : null}
-      </p>
-      <ul className="flex flex-col gap-1.5">
-        {(all ? sorted : sorted.slice(0, PACKAGES_SHOWN)).map((p) => (
-          <li key={p.name} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 type-body">
-            <span className="text-main" translate="no">
-              {p.name}
-            </span>
-            <span
-              className="flex flex-wrap items-center gap-1.5 type-mono wrap-anywhere text-secondary"
-              translate="no"
-            >
-              {p.current || "new"}
-              <ArrowRightIcon aria-label="to" className="size-3" />
-              <span className="text-main">{p.latest}</span>
-            </span>
-            {p.security ? <Badge variant="fail">Security fix</Badge> : null}
-          </li>
-        ))}
-      </ul>
-      {packages.length > PACKAGES_SHOWN ? (
-        <div>
-          <Button variant="ghost" size="xs" aria-expanded={all} onClick={() => setAll(!all)}>
-            {all ? "Show less" : `Show ${packages.length - PACKAGES_SHOWN} more`}
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-const Restart = ({ kernel }: { kernel: System["kernel"] }) => (
-  <span className="block">
-    Restart needed
-    {kernel && kernel.running !== kernel.newest ? (
-      <span translate="no">
-        : it runs Linux {kernel.running}, and {kernel.newest} is installed.
-      </span>
-    ) : (
-      "."
-    )}
-  </span>
-)

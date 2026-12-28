@@ -13,8 +13,6 @@ const written = (project: string, name: string) => ({
   refetchInterval: (query: { state: { data?: unknown } }) => (query.state.data ? 30_000 : false),
 })
 export const updatesQuery = written(CHECK.project, CHECK.job)
-/** The package updates of the Ubuntu and Debian servers. */
-export const systemsQuery = written(CHECK.project, "zeabur-servers")
 export const kairosQuery = written(KAIROS.project, "status")
 /** While the job runs, for its steps, and for a server which restarts. */
 export const kairosRunQuery = { ...kairosQuery, refetchInterval: 3_000 }
