@@ -37,16 +37,18 @@ jobs:
           git fetch -q "https://github.com/$RELEASES" "refs/tags/$tag:refs/tags/$tag"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # the page of the last release, or else the one which was prepared for the next series
-          git checkout -q --detach "$tag"
-          if ! git cherry-pick origin/updates~1; then
-            git cherry-pick --abort
+          # everything of ours on top of the last release, or else the page which was prepared for the next series
+          git checkout -q --detach origin/updates
+          if ! git rebase -q --onto "$tag" "$(git merge-base origin/main origin/updates)"; then
+            git rebase --abort
+            git checkout -q --detach "$tag"
             if ! git cherry-pick origin/updates-page-next; then
               echo "::error::Our page does not fit $tag: $(git diff --name-only --diff-filter=U | xargs). Rebase it by hand and push it to updates."
               exit 1
             fi
+            git checkout -q origin/updates -- our-zeabur .github/workflows/our-zeabur.yml
+            git commit -q -m "ci: build, test and upload our image"
           fi
-          git cherry-pick origin/updates
           updates=$(git rev-parse HEAD)
           git checkout -q --detach origin/main
           git merge -q -m "Merge $tag" "$tag"
