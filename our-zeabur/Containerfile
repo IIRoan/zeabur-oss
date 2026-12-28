@@ -1,0 +1,28 @@
+# Our Zeabur: only the program with its interface is ours. The workflow "Our Zeabur" builds it from this branch.
+ARG VERSION
+
+FROM docker.io/oven/bun:1.4.5 AS interface
+WORKDIR /src
+COPY . .
+RUN bun install --frozen-lockfile
+# checks the types too, so our page can't use something which a new release has removed
+RUN cd web && bun run build
+# above all that the prompt never has a part which Zeabur has not tested
+RUN cd web && bun test src/routes/cluster/updates.test.ts
+
+FROM docker.io/library/rust:1.99.1-slim-trixie AS program
+WORKDIR /src
+RUN apt-get update && apt-get install -y --no-install-recommends cmake clang make musl-tools perl
+COPY rust-toolchain.toml .
+# the release chooses the compiler
+RUN rustup toolchain install --no-self-update --profile minimal "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --target x86_64-unknown-linux-musl
+COPY . .
+COPY --from=interface /src/web/dist /ui
+# the profile "ci" of Zeabur leaves out the slowest steps of the compiler
+RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
+  ZEABUR_UI_DIST=/ui cargo build --profile ci --locked --target x86_64-unknown-linux-musl -p zeabur \
+  && install -m 0555 target/x86_64-unknown-linux-musl/ci/zeabur /zeabur
+
+# the user, the certificates and the settings of the official image
+FROM ghcr.io/zeabur-oss/zeabur:${VERSION}
+COPY --from=program /zeabur /zeabur

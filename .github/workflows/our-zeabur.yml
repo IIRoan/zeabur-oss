@@ -1,0 +1,53 @@
+# Builds our Zeabur from this branch, tests it in a new K3s cluster and uploads the image. See our-zeabur/README.md.
+name: Our Zeabur
+on:
+  push:
+    branches: [updates]
+    paths-ignore: [our-zeabur/README.md]
+permissions: {contents: read}
+concurrency: image
+defaults: {run: {shell: bash}}
+env:
+  IMAGE: ghcr.io/iiroan/zeabur
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions: {contents: read, packages: write}
+    steps:
+      - uses: chainguard-actions/actions-checkout@37298d8de412b35988dd165ffae45f45b329d365 # v7.0.1
+        with: {persist-credentials: false}
+      - id: version
+        env:
+          PUSHED_BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          chart=deploy/chart/zeabur/Chart.yaml
+          version=$(sed -n 's/^version: //p' $chart)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # the test updates from the version which this branch had before
+          before=$version
+          if git fetch -q --depth 1 origin "$PUSHED_BEFORE"; then before=$(git show "FETCH_HEAD:$chart" | sed -n 's/^version: //p'); fi
+          { echo "version=$version"; echo "before=$before"; echo "tag=$version-$(git rev-parse 'HEAD^{tree}' | cut -c1-8)"; } | tee -a "$GITHUB_OUTPUT"
+          # before a build of ten minutes
+          token=$(curl -sSf -u "$GITHUB_ACTOR:$GH_TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:${IMAGE#ghcr.io/}:pull,push" | jq -r .token)
+          if [ "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $token" "https://ghcr.io/v2/${IMAGE#ghcr.io/}/blobs/uploads/")" != 202 ]; then
+            echo "::error::This repository can't upload the image. Give it the role Write under \"Manage Actions access\" in the settings of the package."
+            exit 1
+          fi
+      - env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BEFORE: ${{ steps.version.outputs.before }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git archive HEAD | docker build --build-arg VERSION="$VERSION" -t "$IMAGE:$TAG" -f our-zeabur/Containerfile -
+          curl -sSfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.37.4+k3s1 INSTALL_K3S_EXEC="--disable=traefik,metrics-server" sh -
+          docker save "$IMAGE:$TAG" | sudo k3s ctr -n k8s.io images import -
+          sudo --preserve-env=PATH our-zeabur/test.sh "$BEFORE" "$VERSION" "$IMAGE:$TAG"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          docker push "$IMAGE:$TAG"
+          docker logout ghcr.io
